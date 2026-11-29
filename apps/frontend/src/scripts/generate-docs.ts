@@ -7,21 +7,25 @@ import fs from 'fs';
 const out = './content/docs/api';
 
 async function generate() {
-	// clean generated files
-	await rimraf(out, {
-		filter(v) {
-			return !v.endsWith('meta.json');
-		},
-	});
+	try {
+		// clean generated files
+		await rimraf(out, {
+			filter(v) {
+				return !v.endsWith('meta.json');
+			},
+		});
 
-	await OpenAPI.generateFiles({
-		input: openapi,
-		output: out,
-		includeDescription: true,
-	});
+		await OpenAPI.generateFiles({
+			input: openapi,
+			output: out,
+			includeDescription: true,
+		});
 
-	// copy api index file to the docs folder
-	fs.copyFileSync('./content/api-index.mdx', `${out}/index.mdx`);
+		// copy api index file to the docs folder
+		fs.copyFileSync('./content/api-index.mdx', `${out}/index.mdx`);
+	} catch (error) {
+		console.warn('API docs were not regenerated.', error);
+	}
 }
 
 void generate();

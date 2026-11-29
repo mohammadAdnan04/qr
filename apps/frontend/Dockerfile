@@ -38,6 +38,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 # 2) App build
 COPY packages ./packages
 COPY apps/frontend ./apps/frontend
+COPY apps/mcp-server/src/openapi.json /tmp/openapi.json
 RUN cd packages/shared && pnpm exec tsc
 
 ARG NEXT_PUBLIC_FRONTEND_URL
@@ -56,13 +57,18 @@ ARG NEXT_PUBLIC_STRIPE_PRO_PRICE_ID_ANNUAL_LEGACY
 ARG NEXT_PUBLIC_STRIPE_ADDON_DOMAIN_PRICE_ID_MONTHLY
 ARG NEXT_PUBLIC_STRIPE_ADDON_DOMAIN_PRICE_ID_ANNUAL
 ARG NEXT_PUBLIC_GOOGLE_API_KEY
-ARG OPENAPI_URL
+ARG OPENAPI_URL=/tmp/openapi.json
+ARG API_INTERNAL_URL=http://backend:5001/api/v1
+ARG BACKEND_INTERNAL_ORIGIN=http://backend:5001
 
 # SKIP_ENV_VALIDATION: the server-only secrets are not here at build time. The workflow checks
 # the required NEXT_PUBLIC_* values before it starts the build.
 ENV NEXT_TELEMETRY_DISABLED=1 \
     SKIP_ENV_VALIDATION=1 \
-    NEXT_OUTPUT=standalone
+    NEXT_OUTPUT=standalone \
+    OPENAPI_URL=$OPENAPI_URL \
+    API_INTERNAL_URL=$API_INTERNAL_URL \
+    BACKEND_INTERNAL_ORIGIN=$BACKEND_INTERNAL_ORIGIN
 RUN cd apps/frontend && pnpm run build
 
 # ── runtime ──────────────────────────────────────────────────────────────────

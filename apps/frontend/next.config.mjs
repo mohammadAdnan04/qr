@@ -82,10 +82,15 @@ const config = {
 		];
 	},
 	async rewrites() {
+		const backend = process.env.BACKEND_INTERNAL_ORIGIN || 'http://backend:5001';
 		return [
 			{
 				source: '/__clerk-js/:path*',
 				destination: 'https://cdn.jsdelivr.net/npm/@clerk/clerk-js@6/:path*',
+			},
+			{
+				source: '/api/v1/:path*',
+				destination: `${backend}/api/v1/:path*`,
 			},
 		];
 	},

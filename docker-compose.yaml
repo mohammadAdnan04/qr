@@ -1,6 +1,9 @@
+# The QR panel is the "frontend" service, container port 3000.
+# In Coolify, attach https://qr.mawsool.tech to frontend, port 3000.
+# Leave listmonk and phpmyadmin without that domain.
+
 services:
   db:
-    container_name: qrcodly-db
     image: mysql:latest
     restart: always
     environment:
@@ -14,31 +17,21 @@ services:
       - --innodb-flush-method=O_DIRECT
     volumes:
       - database:/var/lib/mysql
-    ports:
-      - 3306:3306
 
   phpmyadmin:
-    container_name: qrcodly-pma
     image: phpmyadmin
     restart: always
     environment:
       PMA_HOST: db
       PMA_PORT: 3306
       UPLOAD_LIMIT: 300M
-    ports:
-      - 8081:80
 
   redis:
-    container_name: qrcodly-redis
     image: redis:latest
     restart: always
-    ports:
-      - 6379:6379
+
   umami:
-    container_name: umami
     image: ghcr.io/umami-software/umami:latest
-    ports:
-      - '3001:3000'
     environment:
       DATABASE_URL: postgresql://umami:umami@umami_db:5432/umami
       APP_SECRET: replace-me-with-a-random-string
@@ -49,13 +42,12 @@ services:
     init: true
     restart: always
     healthcheck:
-      # inside the container Umami listens on 3000; 3001 is only the port on the host
       test: ['CMD-SHELL', 'curl -fs http://localhost:3000/api/heartbeat']
       interval: 5s
       timeout: 5s
       retries: 5
+
   umami_db:
-    container_name: umami-db
     image: postgres:15-alpine
     environment:
       POSTGRES_DB: umami
@@ -71,8 +63,7 @@ services:
       retries: 5
 
   minio:
-    container_name: qrcodly-minio
-    image: minio/minio:latest
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     restart: always
     environment:
       MINIO_ROOT_USER: minio
@@ -81,14 +72,10 @@ services:
       MINIO_STORAGE_USE_HTTPS: 0
     volumes:
       - minio-data:/data
-    ports:
-      - 9000:9000
-      - 9001:9001
     command: server /data --console-address ":9001"
 
   minio-setup:
-    container_name: qrcodly-minio-setup
-    image: minio/mc:latest
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     depends_on:
       - minio
     restart: 'no'
@@ -101,17 +88,12 @@ services:
       exit 0;
       "
 
-  # Newsletter. Admin UI and API on http://localhost:9002 (9000 belongs to MinIO)
   listmonk:
-    container_name: qrcodly-listmonk
     image: listmonk/listmonk:v6.2.0
     restart: always
-    ports:
-      - 9002:9000
     depends_on:
       listmonk-db:
         condition: service_healthy
-    # empty --config: all settings come from the env below; install and upgrade are idempotent
     command:
       [
         sh,
@@ -127,11 +109,10 @@ services:
       LISTMONK_db__database: listmonk
       LISTMONK_db__ssl_mode: disable
       TZ: Europe/Berlin
-      # super admin, only created on the very first start
       LISTMONK_ADMIN_USER: admin
       LISTMONK_ADMIN_PASSWORD: listmonk-dev
+
   listmonk-db:
-    container_name: qrcodly-listmonk-db
     image: postgres:17-alpine
     restart: always
     environment:
@@ -145,6 +126,115 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    restart: always
+    depends_on:
+      - db
+      - redis
+      - minio
+    environment:
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      API_PORT: '5001'
+      CRON_ENABLED: 'false'
+      BACKEND_URL: https://qr.mawsool.tech
+      FRONTEND_URL: https://qr.mawsool.tech
+      DB_HOST: db
+      DB_PORT: '3306'
+      DB_USER: root
+      DB_PASSWORD: root
+      DB_NAME: qrcodly
+      REDIS_URL: redis://redis:6379
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: eu-west
+      S3_UPLOAD_KEY: minio
+      S3_UPLOAD_SECRET: testtest
+      S3_BUCKET_NAME: qrcodly
+      S3_PRIVATE_BUCKET_NAME: qrcodly-private
+      S3_PUBLIC_URL: http://minio:9000/qrcodly
+      JWT_SECRET: 0123456789abcdef0123456789abcdef
+      COOKIE_SECRET: abcdef0123456789abcdef0123456789
+      INTERNAL_API_SECRET: fedcba9876543210fedcba9876543210
+      ANALYTICS_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      SMTP_HOST: localhost
+      SMTP_PORT: '25'
+      SMTP_USER: none
+      SMTP_PASS: none
+      CLERK_PUBLISHABLE_KEY: pk_test_placeholder
+      CLERK_SECRET_KEY: sk_test_placeholder
+      CLERK_WEBHOOK_SECRET_KEY: whsec_placeholder
+      STRIPE_SECRET_KEY: sk_test_placeholder
+      STRIPE_WEBHOOK_SECRET: whsec_placeholder
+      STRIPE_PRO_PRICE_ID_MONTHLY: price_placeholder
+      STRIPE_PRO_PRICE_ID_ANNUAL: price_placeholder
+      STRIPE_ADDON_DOMAIN_PRICE_ID_MONTHLY: price_placeholder
+      STRIPE_ADDON_DOMAIN_PRICE_ID_ANNUAL: price_placeholder
+      SENTRY_DSN: https://example.invalid/1
+      SENTRY_ENVIRONMENT: production
+      UMAMI_HOST: http://umami:3000
+      UMAMI_WEBSITE: local
+      UMAMI_USERNAME: admin
+      UMAMI_PASSWORD: umami
+      CLOUDFLARE_API_TOKEN: unused
+      CLOUDFLARE_ZONE_ID: unused
+      CLOUDFLARE_DCV_DELEGATION_TARGET: unused.dcv.cloudflare.com
+    command:
+      - sh
+      - -c
+      - |
+        until node -e "const n=require('net');const s=n.connect(3306,'db',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1))"; do sleep 2; done
+        DB_MIGRATING=true node build/src/core/db/migrate.js
+        node build/src/index.js
+    expose:
+      - '5001'
+
+  frontend:
+    build:
+      context: .
+      dockerfile: apps/frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_FRONTEND_URL: https://qr.mawsool.tech
+        NEXT_PUBLIC_API_URL: https://qr.mawsool.tech/api/v1
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_placeholder
+        NEXT_PUBLIC_CLERK_JS_URL: /__clerk-js/dist/clerk.browser.min.js
+        NEXT_PUBLIC_SENTRY_DSN: https://example.invalid/1
+        NEXT_PUBLIC_SENTRY_ENVIRONMENT: production
+        NEXT_PUBLIC_STRIPE_PRO_PRICE_ID_MONTHLY: price_placeholder
+        NEXT_PUBLIC_STRIPE_PRO_PRICE_ID_ANNUAL: price_placeholder
+        NEXT_PUBLIC_STRIPE_ADDON_DOMAIN_PRICE_ID_MONTHLY: price_placeholder
+        NEXT_PUBLIC_STRIPE_ADDON_DOMAIN_PRICE_ID_ANNUAL: price_placeholder
+        NEXT_PUBLIC_GOOGLE_API_KEY: unused
+        API_INTERNAL_URL: http://backend:5001/api/v1
+        BACKEND_INTERNAL_ORIGIN: http://backend:5001
+    restart: always
+    depends_on:
+      - backend
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      HOSTNAME: 0.0.0.0
+      API_INTERNAL_URL: http://backend:5001/api/v1
+      NEXT_PUBLIC_FRONTEND_URL: https://qr.mawsool.tech
+      NEXT_PUBLIC_API_URL: https://qr.mawsool.tech/api/v1
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_placeholder
+      NEXT_PUBLIC_CLERK_JS_URL: /__clerk-js/dist/clerk.browser.min.js
+      NEXT_PUBLIC_SENTRY_DSN: https://example.invalid/1
+      NEXT_PUBLIC_SENTRY_ENVIRONMENT: production
+      NEXT_PUBLIC_STRIPE_PRO_PRICE_ID_MONTHLY: price_placeholder
+      NEXT_PUBLIC_STRIPE_PRO_PRICE_ID_ANNUAL: price_placeholder
+      NEXT_PUBLIC_STRIPE_ADDON_DOMAIN_PRICE_ID_MONTHLY: price_placeholder
+      NEXT_PUBLIC_STRIPE_ADDON_DOMAIN_PRICE_ID_ANNUAL: price_placeholder
+      NEXT_PUBLIC_GOOGLE_API_KEY: unused
+      CLERK_SECRET_KEY: sk_test_placeholder
+      INTERNAL_API_SECRET: fedcba9876543210fedcba9876543210
+      AXIOM_TOKEN: unused
+      AXIOM_DATASET: qrcodly
+    expose:
+      - '3000'
 
 volumes:
   database:
