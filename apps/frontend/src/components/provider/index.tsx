@@ -18,6 +18,16 @@ export default function Providers({
 	children: React.ReactNode;
 }) {
 	const queryClient = getQueryClient();
+	const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '';
+	const clerkReady = /^pk_(test|live)_/.test(publishableKey) && !publishableKey.includes('placeholder');
+
+	if (!clerkReady) {
+		return (
+			<QueryClientProvider client={queryClient}>
+				<TooltipProvider>{children}</TooltipProvider>
+			</QueryClientProvider>
+		);
+	}
 
 	return (
 		<ClerkProvider

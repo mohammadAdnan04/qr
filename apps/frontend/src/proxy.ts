@@ -118,6 +118,23 @@ export default function middleware(req: NextRequest, event: NextFetchEvent) {
 		return hostedFileResponse();
 	}
 
+	const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '';
+	const clerkReady =
+		/^pk_(test|live)_/.test(publishableKey) && !publishableKey.includes('placeholder');
+	if (!clerkReady) {
+		const pathname = new URL(req.url).pathname;
+		if (
+			pathname.startsWith('/api') ||
+			pathname.startsWith('/monitoring') ||
+			pathname.startsWith('/docs') ||
+			pathname.startsWith('/ingest') ||
+			pathname.startsWith('/qr/')
+		) {
+			return NextResponse.next();
+		}
+		return intlMiddleware(req);
+	}
+
 	return clerkHandler(req, event);
 }
 

@@ -84,7 +84,8 @@ RUN apt-get update \
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
-    HOSTNAME=0.0.0.0
+    HOSTNAME=0.0.0.0 \
+    SKIP_ENV_VALIDATION=1
 
 WORKDIR /app
 # Monorepo: the standalone output mirrors the repository, the server lives in apps/frontend
