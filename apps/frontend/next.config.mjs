@@ -38,6 +38,15 @@ const config = {
 		],
 	},
 	webpack: (config) => {
+		const clerkKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '';
+		if (!clerkKey.startsWith('pk_live_') && !clerkKey.startsWith('pk_test_') || clerkKey.includes('placeholder')) {
+			config.resolve.alias = {
+				...config.resolve.alias,
+				'@clerk/nextjs/server': path.resolve(__dirname, 'src/shims/clerk-server.ts'),
+				'@clerk/nextjs': path.resolve(__dirname, 'src/shims/clerk-nextjs.tsx'),
+			};
+		}
+
 		config.module.rules.push({
 			test: /\.svg$/,
 			use: [
